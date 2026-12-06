@@ -474,7 +474,10 @@ class TestTrendsColumnLabels(unittest.TestCase):
 			self.assertNotIn(bad, labels)
 
 	def test_jalali_monthly_sql_uses_jalali_bounds(self):
-		_pwc, query = self._columns("Monthly")
+		_pwc, period_select = self._columns("Monthly")
+		self.assertIsInstance(period_select, list)
+		self.assertFalse(isinstance(period_select, str))
+		query = trends_adapter._period_select_sql_preview(period_select)
 		# Farvardin 1405 and Ordibehesht 1405 boundaries
 		self.assertIn(str(_j(1405, 1, 1)), query)
 		self.assertIn(str(_j(1405, 1, 31)), query)
@@ -554,9 +557,11 @@ class TestTrendsColumnLabels(unittest.TestCase):
 		pwc_h, _ = self._columns("Half-Yearly")
 		h_labels = [c.split(" (")[0] for c in pwc_h if "(Qty)" in c]
 		self.assertEqual(h_labels, ["Farvardin-Shahrivar", "Mehr-Esfand"])
-		pwc_y, query_y = self._columns("Yearly")
+		pwc_y, period_y = self._columns("Yearly")
 		self.assertIn("1405", pwc_y[0])
-		self.assertIn("SUM(t2.stock_qty)", query_y)
+		self.assertIsInstance(period_y, list)
+		query_y = trends_adapter._period_select_sql_preview(period_y)
+		self.assertIn("stock_qty", query_y)
 
 	def test_gregorian_columns_delegate_to_stock(self):
 		sentinel = (["Jan (Qty):Float:120"], "STOCK_SQL")
@@ -579,7 +584,20 @@ class TestTrendsColumnLabels(unittest.TestCase):
 		finally:
 			trends_adapter._original_period_wise_columns_query = prev
 
+	
+	def test_jalali_period_select_is_qb_terms_not_sql_string(self):
+		"""ERPNext ≥16.60 select(*terms) must not unpack a SQL string into column S."""
+		_pwc, period_select = self._columns("Monthly")
+		self.assertIsInstance(period_select, list)
+		self.assertGreater(len(period_select), 2)
+		for term in period_select:
+			self.assertFalse(isinstance(term, str), f"raw string term leaked: {term!r}")
+		# First character of a leaked SUM(...) string was selected as tabX.S
+		preview = trends_adapter._period_select_sql_preview(period_select)
+		self.assertTrue(preview.lstrip().upper().startswith("SUM") or "CASE" in preview.upper())
+
 	def test_company_filter_wins_over_form_default(self):
+
 		"""Report company must drive BC — not only user default company."""
 		start, end = _j(1405, 1, 1), _j(1405, 12, 29)
 		filters = {
