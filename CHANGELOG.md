@@ -5,6 +5,27 @@ All notable changes to **persian_calendar** (Persian Calendar / ERPNext Extensio
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.5] — 2026-12-06
+
+### Fixed
+
+- **Trends reports under Jalali Business Calendar (ERPNext ≥16.60 QB):** Jalali
+  `period_wise_columns_query` now returns Query Builder select terms instead of a
+  raw SQL string. Star-unpacking the old string produced
+  `Unknown column 'tabPurchase Order.S'` (e.g. Purchase Order Trends).
+- **Financial Statements API (ERPNext 16.62+):** `get_period_list` adapter accepts
+  and forwards `split_on_fiscal_year` so Profit and Loss / Balance Sheet no longer
+  TypeError when calendar patches are active.
+
+### Compatibility
+
+| Component | Validated |
+|-----------|-----------|
+| Frappe | 16.63.1 |
+| ERPNext | 16.62.0 |
+
+See [`docs/RELEASE_2_1_5.md`](docs/RELEASE_2_1_5.md).
+
 ## [2.1.4] — 2026-11-21
 
 ### Fixed

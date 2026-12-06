@@ -35,6 +35,23 @@ def get_original_get_period_list() -> Callable[..., Any] | None:
 	return _original_get_period_list
 
 
+def _call_original_get_period_list(*args, **kwargs):
+	"""Forward only kwargs accepted by the captured ERPNext signature."""
+	import inspect
+
+	fn = _original_get_period_list
+	assert fn is not None
+	try:
+		params = inspect.signature(fn).parameters
+		if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+			return fn(*args, **kwargs)
+		filtered = {k: v for k, v in kwargs.items() if k in params}
+		return fn(*args, **filtered)
+	except TypeError:
+		# Extremely old captured signatures — positional only
+		return fn(*args)
+
+
 def get_period_list(
 	from_fiscal_year,
 	to_fiscal_year,
@@ -46,11 +63,17 @@ def get_period_list(
 	company=None,
 	reset_period_on_fy_change=True,
 	ignore_fiscal_year=False,
+	split_on_fiscal_year=False,
+	**kwargs,
 ):
 	"""Drop-in replacement for ERPNext ``financial_statements.get_period_list``.
 
 	Gregorian Business Calendar → real captured stock function (exact ERPNext behavior).
 	Non-Gregorian → Business Period Engine + server-side labels.
+
+	``split_on_fiscal_year`` was added in ERPNext 16.62+; accept and forward it so
+	Balance Sheet / P&amp;L do not TypeError under Jalali Business Calendar patches.
+	``**kwargs`` absorbs future ERPNext keyword additions safely.
 	"""
 	bc = get_business_calendar_for_company(company) if company else BUSINESS_CALENDAR_GREGORIAN
 
@@ -62,7 +85,7 @@ def get_period_list(
 					"ERPNext get_period_list was not captured. Call apply_calendar_patches()."
 				)
 			)
-		return _original_get_period_list(
+		return _call_original_get_period_list(
 			from_fiscal_year,
 			to_fiscal_year,
 			period_start_date,
@@ -73,6 +96,8 @@ def get_period_list(
 			company=company,
 			reset_period_on_fy_change=reset_period_on_fy_change,
 			ignore_fiscal_year=ignore_fiscal_year,
+			split_on_fiscal_year=split_on_fiscal_year,
+			**kwargs,
 		)
 
 	return _business_calendar_period_list(
@@ -86,6 +111,7 @@ def get_period_list(
 		company=company,
 		reset_period_on_fy_change=reset_period_on_fy_change,
 		ignore_fiscal_year=ignore_fiscal_year,
+		split_on_fiscal_year=split_on_fiscal_year,
 		calendar_name=bc,
 	)
 
@@ -101,6 +127,7 @@ def _business_calendar_period_list(
 	company=None,
 	reset_period_on_fy_change=True,
 	ignore_fiscal_year=False,
+	split_on_fiscal_year=False,
 	calendar_name="Jalali",
 ):
 	"""Generate period list using Business Period Engine for non-Gregorian calendars."""
@@ -146,10 +173,14 @@ def _business_calendar_period_list(
 
 		if not ignore_fiscal_year:
 			try:
-				period.to_date_fiscal_year = get_fiscal_year(period.to_date, company=company)[0]
-				period.from_date_fiscal_year_start_date = get_fiscal_year(
-					period.from_date, company=company
-				)[1]
+				fy_from = get_fiscal_year(period.from_date, company=company)
+				fy_to = get_fiscal_year(period.to_date, company=company)
+				# Mirror ERPNext 16.62+: clamp to FY end when accumulated reports split years.
+				if split_on_fiscal_year and fy_from and len(fy_from) > 2 and fy_from[2]:
+					period.to_date = min(period.to_date, getdate(fy_from[2]))
+					fy_to = get_fiscal_year(period.to_date, company=company)
+				period.to_date_fiscal_year = fy_to[0]
+				period.from_date_fiscal_year_start_date = fy_from[1]
 			except Exception:
 				period.to_date_fiscal_year = None
 				period.from_date_fiscal_year_start_date = period.from_date
